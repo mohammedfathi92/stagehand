@@ -550,6 +550,7 @@ class LLMMessageGenerateParams(TypedDict):
     system_prompt: NotRequired[str]
     temperature: NotRequired[float]
     stop_sequences: NotRequired[list[str]]
+    max_output_tokens: NotRequired[int]
     tools: NotRequired[list[LLMClientTool]]
     tool_choice: NotRequired[LLMToolChoice]
     response_format: NotRequired[LLMTextResponseFormat]
@@ -560,6 +561,7 @@ class LLMStructuredGenerateParams(TypedDict):
     system_prompt: NotRequired[str]
     temperature: NotRequired[float]
     stop_sequences: NotRequired[list[str]]
+    max_output_tokens: NotRequired[int]
     response_format: LLMJsonSchemaResponseFormat
 
 

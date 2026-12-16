@@ -46,7 +46,7 @@ describe("observe main-frame element IDs", () => {
   });
 
   for (const testCase of cases) {
-    it(`keeps complete 0-ordinal element IDs for ${testCase.name}`, async () => {
+    it(`round-trips the id shown in the prompt for ${testCase.name}`, async () => {
       let observedElementId: string | undefined;
       const model: ClientLLM = {
         generate: async (params) => {
@@ -54,9 +54,10 @@ describe("observe main-frame element IDs", () => {
           expect(prompt).toContain(testCase.targetText);
           const targetLine = prompt
             .split("\n")
-            .find((line) => line.includes(testCase.targetText) && /\[\d+-\d+\]/.test(line));
-          observedElementId = targetLine?.match(/\[(\d+-\d+)\]/)?.[1];
-          expect(observedElementId).toMatch(/^0-\d+$/);
+            .find((line) => line.includes(testCase.targetText) && /\[\d+(?:-\d+)?\]/.test(line));
+          observedElementId = targetLine?.match(/\[(\d+(?:-\d+)?)\]/)?.[1];
+          // The prompt uses short snapshot-local IDs; the encoded ID never leaks into it.
+          expect(observedElementId).toMatch(/^\d+$/);
 
           return {
             role: "assistant",
@@ -81,8 +82,9 @@ describe("observe main-frame element IDs", () => {
       await page.goto(`data:text/html,${encodeURIComponent(testCase.html)}`);
 
       const observed = await stagehand.observe(testCase.instruction);
-      expect(observedElementId).toMatch(/^0-\d+$/);
+      expect(observedElementId).toMatch(/^\d+$/);
       expect(observed.data).toHaveLength(1);
+      // The returned action addresses the element by a resolved XPath, not a prompt ID.
       expect(observed.data[0]?.selector).toMatch(/^xpath=/);
 
       const acted = await stagehand.act(observed.data[0]!);

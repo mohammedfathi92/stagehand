@@ -9,6 +9,7 @@ import * as inference from "../inference.js";
 import type { ClientLlmRequest } from "../llm/clientLlmClient.js";
 import type { GatewayContext } from "../llm/gatewayClient.js";
 import type { StagehandLogger } from "../logger.js";
+import { PLANNING_MAX_NAME_CHARS } from "../understudy/a11y/snapshot/index.js";
 import type { Page } from "../understudy/page.js";
 import { type Progress, runWithProgress } from "../understudy/progress.js";
 import { SupportedUnderstudyAction } from "../types/private/handlers.js";
@@ -88,6 +89,7 @@ async function observeWithProgress(
       {
         focusLocator: options?.locator,
         ignoreLocators: options?.ignoreLocators,
+        maxNameChars: PLANNING_MAX_NAME_CHARS,
       },
       progress,
     );
@@ -95,6 +97,7 @@ async function observeWithProgress(
 
     logger.debug("Captured accessibility snapshot for observation", {
       category: "observation",
+      treeChars: combinedTree.length,
     });
 
     const observation = await inference.observe({

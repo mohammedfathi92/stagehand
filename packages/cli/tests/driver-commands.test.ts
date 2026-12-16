@@ -750,25 +750,26 @@ describe("driver commands", () => {
   });
 
   it("filters and trims snapshot output without changing ref syntax", () => {
+    // One space of indent per tree level, matching formatTreeLine.
     const tree = [
       "- page:",
-      "  - navigation:",
-      "    - link [0-1]: Home",
-      "  - main:",
-      "    - button [0-2]: Submit order",
-      "      - text: nested",
+      " - navigation:",
+      "  - link [0-1]: Home",
+      " - main:",
+      "  - button [0-2]: Submit order",
+      "   - text: nested",
     ].join("\n");
 
     expect(formatSnapshotTree(tree, { filter: "submit" })).toBe(
-      ["- page:", "  - main:", "    - button [0-2]: Submit order"].join("\n"),
+      ["- page:", " - main:", "  - button [0-2]: Submit order"].join("\n"),
     );
     expect(formatSnapshotTree(tree, { maxDepth: 2 })).toBe(
       [
         "- page:",
-        "  - navigation:",
-        "    - link [0-1]: Home",
-        "  - main:",
-        "    - button [0-2]: Submit order",
+        " - navigation:",
+        "  - link [0-1]: Home",
+        " - main:",
+        "  - button [0-2]: Submit order",
       ].join("\n"),
     );
   });

@@ -26,10 +26,10 @@ function modelResult(params: LLMGenerateParams): LLMGenerateResult {
     .join("\n");
   const target = text
     .split("\n")
-    .find((line) => line.includes("Submit outside scope") && /\[\d+-\d+\]/.test(line));
-  const elementId = target?.match(/\[(\d+-\d+)\]/)?.[1];
+    .find((line) => line.includes("Submit outside scope") && /\[\d+(?:-\d+)?\]/.test(line));
+  const elementId = target?.match(/\[(\d+(?:-\d+)?)\]/)?.[1];
   const name = params.responseFormat?.type === "json_schema" && params.responseFormat.name;
-  if (name !== "Metadata") expect(elementId).toMatch(/^\d+-\d+$/);
+  if (name !== "Metadata") expect(elementId).toMatch(/^\d+(?:-\d+)?$/);
   const action = {
     elementId: elementId!,
     description: "Submit outside scope",

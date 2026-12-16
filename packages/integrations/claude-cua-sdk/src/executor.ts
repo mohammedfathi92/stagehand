@@ -581,7 +581,7 @@ return btoa(__bin);`,
     for (const rawLine of tree.split("\n")) {
       if (!rawLine.trim()) continue;
       const indent = rawLine.match(/^ */)?.[0].length ?? 0;
-      if (Math.floor(indent / 2) >= depth) continue;
+      if (indent >= depth) continue;
       const idMatch = rawLine.match(/^(\s*)\[([^\]]+)\]\s*(.*)$/);
       if (!idMatch) {
         if (filter !== "interactive") lines.push(rawLine);

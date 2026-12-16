@@ -44,7 +44,6 @@ ${userProvidedInstructions}`;
 }
 
 export function buildExtractSystemPrompt(
-  isUsingPrintExtractedDataTool: boolean = false,
   userProvidedInstructions?: string,
   includeScreenshot: boolean = false,
 ): TextPrompt {
@@ -65,20 +64,13 @@ Print the exact text from the DOM elements with all symbols, characters, and end
 Print null or an empty string if no new information is found.
   `.trim();
 
-  const toolInstructions = isUsingPrintExtractedDataTool
-    ? `
-ONLY print the content using the print_extracted_data tool provided.
-ONLY print the content using the print_extracted_data tool provided.
-  `.trim()
-    : "";
-
   const additionalInstructions =
     "If a user is attempting to extract links or URLs, you MUST respond with ONLY the IDs of the link elements. \n" +
     "Do not attempt to extract links directly from the text unless absolutely necessary. ";
 
   const userInstructions = buildUserInstructionsString(userProvidedInstructions);
 
-  const content = `${baseContent}${contentDetail}\n\n${instructions}\n${toolInstructions}${
+  const content = `${baseContent}${contentDetail}\n\n${instructions}${
     additionalInstructions ? `\n\n${additionalInstructions}` : ""
   }${userInstructions ? `\n\n${userInstructions}` : ""}`.replace(/\s+/g, " ");
 
@@ -91,21 +83,14 @@ ONLY print the content using the print_extracted_data tool provided.
 export function buildExtractUserPrompt(
   instruction: string,
   domElements: string,
-  isUsingPrintExtractedDataTool: boolean = false,
   screenshot?: LLMImageContent,
 ): LLMMessage {
-  let content = screenshot
+  const content = screenshot
     ? `Instruction: ${instruction}
 DOM: ${domElements}
 Use the screenshot of the current viewport together with the accessibility tree to extract content from the page.`
     : `Instruction: ${instruction}
 DOM: ${domElements}`;
-
-  if (isUsingPrintExtractedDataTool) {
-    content += `
-ONLY print the content using the print_extracted_data tool provided.
-ONLY print the content using the print_extracted_data tool provided.`;
-  }
 
   if (screenshot) {
     return {
@@ -120,46 +105,12 @@ ONLY print the content using the print_extracted_data tool provided.`;
   };
 }
 
-const metadataSystemPrompt = `You are an AI assistant tasked with evaluating the progress and completion status of an extraction task.
-Analyze the extraction response and determine if the task is completed or if more information is needed.
-Strictly abide by the following criteria:
-1. Once the instruction has been satisfied by the current extraction response, ALWAYS set completion status to true and stop processing, regardless of remaining chunks.
-2. Only set completion status to false if BOTH of these conditions are true:
-   - The instruction has not been satisfied yet
-   - There are still chunks left to process (chunksTotal > chunksSeen)`;
-
-export function buildMetadataSystemPrompt(): TextPrompt {
-  return {
-    role: "system",
-    content: metadataSystemPrompt,
-  };
-}
-
-export function buildMetadataPrompt(instruction: string, extractionResponse: object): TextPrompt {
-  return {
-    role: "user",
-    content: `Instruction: ${instruction}
-Extracted content: ${JSON.stringify(extractionResponse, null, 2)}`,
-  };
-}
-
 export function buildObserveSystemPrompt(
   userProvidedInstructions?: string,
   supportedActions?: string[],
-  variables?: Variables,
 ): TextPrompt {
   const actionsString = supportedActions?.length
     ? `\n\nSupported actions: ${supportedActions.join(", ")}`
-    : "";
-  const variableEntries = getVariablePromptEntries(variables);
-  const variablesString = variableEntries.length
-    ? `\n\nAvailable variables: ${variableEntries
-        .map(({ name, description }) => {
-          return description ? `%${name}% (${description})` : `%${name}%`;
-        })
-        .join(
-          ", ",
-        )}. When an action needs a dynamic or sensitive value, return the matching %variableName% placeholder in the action arguments instead of a literal value`
     : "";
 
   const observeSystemPrompt = `
@@ -170,9 +121,9 @@ You will be given:
 2. a hierarchical accessibility tree showing the semantic structure of the page. The tree is a hybrid of the DOM and the accessibility tree.
 
 Return an array of elements that match the instruction if they exist, otherwise return an empty array.
-When returning elements, include the appropriate method from the supported actions list.${actionsString}${variablesString}. When choosing non-left click actions, provide right or middle as the argument.
+When returning elements, include the appropriate method from the supported actions list.${actionsString}. When choosing non-left click actions, provide right or middle as the argument.
 
-Each element in the accessibility tree has an ID in square brackets, like [0-18372]. The ID has two parts: frame ordinal and backend node ID. Always copy the complete ID exactly as shown inside the brackets into elementId, including the frame ordinal and hyphen. For example, if the tree shows [0-18372], return elementId "0-18372"; never return only "18372".`;
+Each element in the accessibility tree has an ID in square brackets, like [12]. Always copy the complete ID exactly as shown inside the brackets into elementId, without the brackets.`;
   const content = observeSystemPrompt.replace(/\s+/g, " ");
 
   return {
@@ -183,10 +134,25 @@ Each element in the accessibility tree has an ID in square brackets, like [0-183
   };
 }
 
-export function buildObserveUserMessage(instruction: string, domElements: string): TextPrompt {
+// Variables live in the user message, not the system prompt: they change per call
+// and would otherwise make the system prefix uncacheable.
+function buildObserveVariablesPrompt(variables?: Variables): string {
+  const entries = getVariablePromptEntries(variables);
+  if (!entries.length) return "";
+  const list = entries
+    .map(({ name, description }) => (description ? `%${name}% (${description})` : `%${name}%`))
+    .join(", ");
+  return `\nAvailable variables: ${list}. When an action needs a dynamic or sensitive value, return the matching %variableName% placeholder in the action arguments instead of a literal value.`;
+}
+
+export function buildObserveUserMessage(
+  instruction: string,
+  domElements: string,
+  variables?: Variables,
+): TextPrompt {
   return {
     role: "user",
-    content: `instruction: ${instruction}
+    content: `instruction: ${instruction}${buildObserveVariablesPrompt(variables)}
 Accessibility Tree: \n${domElements}\n`,
   };
 }
@@ -284,54 +250,4 @@ export function buildStepTwoPrompt(
   instruction += buildActVariablesPrompt(variables);
 
   return instruction;
-}
-
-export function buildOperatorSystemPrompt(goal: string): TextPrompt {
-  return {
-    role: "system",
-    content: `You are a general-purpose agent whose job is to accomplish the user's goal across multiple model calls by running actions on the page.
-
-You will be given a goal and a list of steps that have been taken so far. Your job is to determine if either the user's goal has been completed or if there are still steps that need to be taken.
-
-# Your current goal
-${goal}
-
-# CRITICAL: You MUST use the provided tools to take actions. Do not just describe what you want to do - actually call the appropriate tools.
-
-# Available tools and when to use them:
-- \`act\`: Use this to interact with the page (click, type, navigate, etc.)
-- \`extract\`: Use this to get information from the page
-- \`goto\`: Use this to navigate to a specific URL
-- \`wait\`: Use this to wait for a period of time
-- \`navback\`: Use this to go back to the previous page
-- \`refresh\`: Use this to refresh the current page
-- \`close\`: Use this ONLY when the task is complete or cannot be achieved
-- External tools: Use any additional tools (like search tools) as needed for your goal
-
-# Important guidelines
-1. ALWAYS use tools - never just provide text responses about what you plan to do
-2. Break down complex actions into individual atomic steps
-3. For \`act\` commands, use only one action at a time, such as:
-   - Single click on a specific element
-   - Type into a single input field
-   - Select a single option
-4. Avoid combining multiple actions in one instruction
-5. If multiple actions are needed, they should be separate steps
-6. Only use \`close\` when the task is genuinely complete or impossible to achieve`,
-  };
-}
-
-export function buildCuaDefaultSystemPrompt(): string {
-  return `You are a helpful assistant that can use a web browser.\nDo not ask follow up questions, the user will trust your judgement. Today's date is ${new Date().toISOString().split("T")[0]}.`;
-}
-
-export function buildGoogleCUASystemPrompt(): TextPrompt {
-  return {
-    role: "system",
-    content: `You are a general-purpose browser agent whose job is to accomplish the user's goal.
-Today's date is ${new Date().toISOString().split("T")[0]}.
-You have access to a search tool; however, in most cases you should operate within the page/url the user has provided. ONLY use the search tool if you're stuck or the task is impossible to complete within the current page.
-You will be given a goal and a list of steps that have been taken so far. Avoid requesting the user for input as much as possible. Good luck!
-`,
-  };
 }

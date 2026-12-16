@@ -5,6 +5,16 @@ export type SnapshotOptions = {
   ignoreLocators?: LocatorInput[];
   pierceShadow?: boolean;
   includeIframes?: boolean;
+  /**
+   * Cap on rendered node text. Defaults to the planning cap; extract passes a
+   * larger one because the page text is the answer, not just context.
+   */
+  maxNameChars?: number;
+  /**
+   * Keep only actionable nodes, their ancestors, and their direct text children.
+   * See filterInteractiveNodes; off by default until the act bench confirms parity.
+   */
+  interactiveOnly?: boolean;
 };
 
 export type HybridSnapshot = {
@@ -84,6 +94,10 @@ export type A11yOptions = {
   tagNameMap: Record<string, string>;
   scrollableMap: Record<string, boolean>;
   encode: (backendNodeId: number) => string;
+  /** Cap on rendered node text; see SnapshotOptions.maxNameChars. */
+  maxNameChars?: number;
+  /** See SnapshotOptions.interactiveOnly. */
+  interactiveOnly?: boolean;
 };
 
 export type AccessibilityTreeResult = {

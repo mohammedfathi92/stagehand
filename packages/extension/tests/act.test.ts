@@ -61,11 +61,14 @@ describe("act inference", () => {
           role: "user",
           content: {
             type: "text",
-            text: expect.stringContaining("[0-12] button: Submit"),
+            text: expect.stringContaining("[1] button: Submit"),
           },
         },
       ],
     });
+    // The model sees short IDs; the result carries the encoded ID the rest of the pipeline uses.
+    const userPrompt = generate.mock.calls[0]?.[0].messages[0] as { content: { text: string } };
+    expect(userPrompt.content.text).not.toContain("0-12");
   });
 
   it("rejects malformed structured action output", async () => {
@@ -261,6 +264,8 @@ describe("act service", () => {
       {
         focusLocator: { selector: "main", nth: 1 },
         ignoreLocators: [{ selector: "nav" }, { selector: ".cookie-banner", nth: 0 }],
+        maxNameChars: expect.any(Number),
+        interactiveOnly: false,
       },
       expect.any(Progress),
     );
@@ -272,6 +277,8 @@ describe("act service", () => {
       expect(options).toStrictEqual({
         focusLocator: { selector: "main" },
         ignoreLocators: [{ selector: ".promo" }],
+        maxNameChars: expect.any(Number),
+        interactiveOnly: false,
       });
       return {
         combinedTree: "[0-12] button: Checkout",
@@ -309,7 +316,7 @@ describe("act service", () => {
     const prompt = generateParams.messages[0]?.content;
     expect(prompt).toMatchObject({
       type: "text",
-      text: expect.stringContaining("[0-12] button: Checkout"),
+      text: expect.stringContaining("[1] button: Checkout"),
     });
     expect(prompt).toMatchObject({
       type: "text",
@@ -678,6 +685,8 @@ describe("act service", () => {
       {
         focusLocator: { selector: "main", nth: 1 },
         ignoreLocators: [{ selector: ".promo", nth: 0 }],
+        maxNameChars: expect.any(Number),
+        interactiveOnly: false,
       },
       expect.any(Progress),
     );

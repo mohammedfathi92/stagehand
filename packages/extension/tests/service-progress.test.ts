@@ -150,9 +150,8 @@ describe.each(["act", "observe", "extract"] as const)("%s shared deadline", (met
       const callsAtDeadline = calls();
       await vi.advanceTimersByTimeAsync(100);
       expect(calls()).toEqual(callsAtDeadline);
-      expect(generate).toHaveBeenCalledTimes(
-        phase === "cache write" ? (method === "extract" ? 2 : 1) : phase === "model" ? 1 : 0,
-      );
+      // extract now makes exactly one model call, so model and cache-write phases both see 1.
+      expect(generate).toHaveBeenCalledTimes(phase === "model" || phase === "cache write" ? 1 : 0);
       expect(performAction).toHaveBeenCalledTimes(
         method === "act" && phase === "cache write" ? 1 : 0,
       );
@@ -209,15 +208,15 @@ describe.each(["act", "observe", "extract"] as const)("%s shared deadline", (met
 });
 
 describe("extract downstream work", () => {
-  it("gives the completion request only the first model call's remaining time", async () => {
+  it("bounds the single extraction call by the caller's remaining time", async () => {
     const { delays, generate, set, run } = fixture("extract");
-    delays.model = 15;
+    // One call now does the whole job, so it must consume the whole budget to time out.
+    delays.model = 30;
     const rejected = expect(run(20)).rejects.toThrow("extract() timed out after 20ms");
     await vi.advanceTimersByTimeAsync(20);
     await rejected;
     expect(generate.mock.calls.map(([params]) => params.responseFormat)).toEqual([
       expect.objectContaining({ name: "Extraction" }),
-      expect.objectContaining({ name: "Metadata" }),
     ]);
     await vi.advanceTimersByTimeAsync(30);
     expect(set).not.toHaveBeenCalled();

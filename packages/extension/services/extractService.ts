@@ -10,6 +10,7 @@ import * as inference from "../inference.js";
 import type { ClientLlmRequest } from "../llm/clientLlmClient.js";
 import type { GatewayContext } from "../llm/gatewayClient.js";
 import type { StagehandLogger } from "../logger.js";
+import { EXTRACT_MAX_NAME_CHARS } from "../understudy/a11y/snapshot/index.js";
 import { bytesToBase64 } from "../understudy/fileUploadUtils.js";
 import type { Page } from "../understudy/page.js";
 import { type Progress, runWithProgress } from "../understudy/progress.js";
@@ -27,7 +28,7 @@ export function transformUrlStringsToNumericIds<Schema extends z.ZodType>(
 }
 
 interface ExtractionResponseBase {
-  metadata: { completed: boolean };
+  metadata: { progress: string; completed: boolean };
   prompt_tokens: number;
   completion_tokens: number;
   reasoning_tokens: number;
@@ -97,15 +98,23 @@ async function extractWithProgress(
       {
         focusLocator: options?.locator,
         ignoreLocators: options?.ignoreLocators,
+        maxNameChars: EXTRACT_MAX_NAME_CHARS,
       },
       progress,
     );
     progress.throwIfStopped();
 
+    // A viewport PNG is one of the most expensive things to put in a prompt;
+    // JPEG at reduced quality carries the same layout evidence for a fraction of it.
     const screenshot = options?.screenshot
-      ? await page.screenshot({ fullPage: false, type: "png" }, progress)
+      ? await page.screenshot({ fullPage: false, type: "jpeg", quality: 60 }, progress)
       : undefined;
     progress.throwIfStopped();
+
+    logger.debug("Captured accessibility snapshot for extraction", {
+      category: "extraction",
+      treeChars: combinedTree.length,
+    });
 
     logger.info(
       screenshot
@@ -131,7 +140,7 @@ async function extractWithProgress(
       ? {
           type: "image",
           data: bytesToBase64(screenshot),
-          mimeType: "image/png",
+          mimeType: "image/jpeg",
         }
       : undefined;
 
@@ -173,17 +182,12 @@ async function extractWithProgress(
       output = (output as Record<string, unknown>)[wrapKey] as z.infer<z.ZodObject>;
     }
 
-    logger.info(
-      completed
-        ? "Extraction completed successfully"
-        : "Extraction incomplete after processing all data",
-      {
-        category: "extraction",
-        promptTokens: prompt_tokens,
-        completionTokens: completion_tokens,
-        inferenceTimeMs: inference_time_ms,
-      },
-    );
+    logger.info(completed ? "Extraction completed successfully" : "Extraction incomplete", {
+      category: "extraction",
+      promptTokens: prompt_tokens,
+      completionTokens: completion_tokens,
+      inferenceTimeMs: inference_time_ms,
+    });
 
     return {
       result: {

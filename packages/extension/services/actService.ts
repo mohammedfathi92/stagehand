@@ -21,7 +21,7 @@ import type { StagehandLogger } from "../logger.js";
 import { buildActPrompt, buildStepTwoPrompt } from "../prompt.js";
 import type { EncodedId } from "../types/private/internal.js";
 import { SupportedUnderstudyAction } from "../types/private/handlers.js";
-import { diffCombinedTrees } from "../understudy/a11y/snapshot/index.js";
+import { diffCombinedTrees, PLANNING_MAX_NAME_CHARS } from "../understudy/a11y/snapshot/index.js";
 import type { Page } from "../understudy/page.js";
 import { type Progress, runWithProgress } from "../understudy/progress.js";
 import { trimTrailingTextNode } from "../utils.js";
@@ -42,6 +42,7 @@ type ActContext = {
   domSettleTimeoutMs?: number;
   progress: Progress;
   gateway?: GatewayContext;
+  interactiveOnly: boolean;
   recordUsage: (response: ActInferenceResponse) => void;
 };
 
@@ -57,6 +58,12 @@ type ActServiceOptions = {
   cache?: cacheService.CacheContext;
   gateway?: GatewayContext;
   progress?: Progress;
+  /**
+   * Narrow the planning tree to actionable nodes. Defaults to false: the dropdown
+   * two-step flow targets StaticText deliberately, so this flips on only after an
+   * act-bench pass shows no regression.
+   */
+  interactiveOnly?: boolean;
 };
 
 export async function act(options: ActServiceOptions): Promise<ActResult> {
@@ -78,6 +85,7 @@ async function actWithProgress(
     domSettleTimeoutMs,
     cache,
     gateway,
+    interactiveOnly = false,
   }: ActServiceOptions,
   progress: Progress,
 ): Promise<ActResult> {
@@ -97,6 +105,7 @@ async function actWithProgress(
     domSettleTimeoutMs,
     progress,
     gateway,
+    interactiveOnly,
     recordUsage,
   };
 
@@ -116,6 +125,8 @@ async function actWithProgress(
   const snapshotOptions = {
     focusLocator: options?.locator,
     ignoreLocators: options?.ignoreLocators,
+    maxNameChars: PLANNING_MAX_NAME_CHARS,
+    interactiveOnly,
   };
   await waitForDomNetworkQuiet(page.mainFrame(), logger, domSettleTimeoutMs, progress);
   progress.throwIfStopped();
@@ -151,6 +162,10 @@ async function actWithProgress(
       snapshotOptions,
       progress,
     );
+    logger.debug("Captured accessibility snapshot for action planning", {
+      category: "action",
+      treeChars: combinedTree.length,
+    });
 
     const actPrompt = buildActPrompt(
       instruction,
@@ -413,7 +428,7 @@ async function selfHealAction({
   try {
     context.progress.throwIfStopped();
     const { combinedTree, combinedXpathMap } = await context.page.captureSnapshot(
-      {},
+      { maxNameChars: PLANNING_MAX_NAME_CHARS, interactiveOnly: context.interactiveOnly },
       context.progress,
     );
     const inferenceResult = await getActionFromLLM({

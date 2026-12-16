@@ -1,5 +1,4 @@
 export interface SnapshotFilterOptions {
-  compact?: boolean;
   filter?: string;
   maxDepth?: number;
 }
@@ -13,10 +12,6 @@ export function formatSnapshotTree(tree: string, options: SnapshotFilterOptions 
 
   if (options.filter) {
     lines = filterLinesWithAncestors(lines, options.filter);
-  }
-
-  if (options.compact) {
-    lines = compactLines(lines);
   }
 
   return lines.join("\n").trim();
@@ -67,20 +62,8 @@ function parseRegex(pattern: string): RegExp | null {
   }
 }
 
-function compactLines(lines: string[]): string[] {
-  const compacted = keepLinesWithAncestors(lines, isUsefulSnapshotLine);
-  return compacted.length > 0 ? compacted : lines;
-}
-
-function isUsefulSnapshotLine(line: string): boolean {
-  return (
-    /\[\d+-\d+]/.test(line) ||
-    line.includes(": ") ||
-    /\b(button|link|textbox|checkbox|radio|combobox)\b/i.test(line)
-  );
-}
-
 function lineDepth(line: string): number {
   const match = line.match(/^\s*/);
-  return Math.floor((match?.[0].length ?? 0) / 2);
+  // One space of indent per tree level.
+  return match?.[0].length ?? 0;
 }

@@ -1,12 +1,99 @@
 import type { A11yNode } from "../../../types/private/snapshot.js";
 
-export function formatTreeLine(node: A11yNode, level = 0): string {
-  const indent = "  ".repeat(level);
-  const labelId = node.encodedId ?? node.nodeId;
+/** One space per level: depth stays readable for parsers at half the character cost. */
+const INDENT_UNIT = " ";
+/**
+ * Node text beyond this is prompt noise for planning calls. Extraction raises it,
+ * because for extraction the text is the payload rather than context. Public
+ * `page.snapshot()` keeps text verbatim (Infinity).
+ */
+export const PLANNING_MAX_NAME_CHARS = 200;
+/** Extraction still answers with page text, so it only drops pathological blobs. */
+export const EXTRACT_MAX_NAME_CHARS = 4000;
+
+export function formatTreeLine(
+  node: A11yNode,
+  level = 0,
+  maxNameChars = Number.POSITIVE_INFINITY,
+): string {
+  const indent = INDENT_UNIT.repeat(level);
+  // A label without an encoded ID is not addressable; prefix it so it cannot be
+  // mistaken for one of the short numeric IDs the model is asked to copy.
+  const labelId = node.encodedId ?? `#${node.nodeId}`;
   const stateFlags = formatStateFlags(node);
-  const label = `[${labelId}] ${node.role}${node.name ? `: ${cleanText(node.name)}` : ""}${stateFlags}`;
-  const kids = node.children?.map((c) => formatTreeLine(c, level + 1)).join("\n") ?? "";
+  const label = `[${labelId}] ${node.role}${
+    node.name ? `: ${cleanText(node.name, maxNameChars)}` : ""
+  }${stateFlags}`;
+  const kids = formatChildren(node.children, level + 1, maxNameChars);
   return kids ? `${indent}${label}\n${kids}` : `${indent}${label}`;
+}
+
+/**
+ * Only subtrees with no element IDs anywhere collapse: an ID means the node is
+ * actionable, and identical-looking actable nodes must stay individually listed.
+ * The retained copy drops its internal node IDs, which no longer identify anything.
+ */
+function formatChildren(
+  children: A11yNode[] | undefined,
+  level: number,
+  maxNameChars: number,
+): string {
+  if (!children?.length) return "";
+  const rendered = children.map((child) => formatTreeLine(child, level, maxNameChars));
+
+  const lines: string[] = [];
+  for (let index = 0; index < rendered.length; ) {
+    const child = children[index]!;
+    let count = 1;
+    if (!subtreeHasEncodedId(child)) {
+      const key = withoutNodeIds(rendered[index]!);
+      while (
+        index + count < rendered.length &&
+        !subtreeHasEncodedId(children[index + count]!) &&
+        withoutNodeIds(rendered[index + count]!) === key
+      ) {
+        count++;
+      }
+    }
+    lines.push(
+      count > 1 ? `${withoutNodeIds(rendered[index]!)} (x${count})` : rendered[index]!,
+    );
+    index += count;
+  }
+  return lines.join("\n");
+}
+
+function subtreeHasEncodedId(node: A11yNode): boolean {
+  if (node.encodedId) return true;
+  return (node.children ?? []).some(subtreeHasEncodedId);
+}
+
+export function withoutNodeIds(rendered: string): string {
+  return rendered.replace(/^(\s*)\[[^\]]+] /gm, "$1");
+}
+
+/**
+ * Renumbers bracketed element IDs to 1, 2, 3 in document order, so the model copies a
+ * short token instead of `0-18372`. Returns a lookup back to the encoded IDs that
+ * xpath maps and locators are keyed by. Only the prompt sees short IDs.
+ */
+export function shortenTreeIds(tree: string): {
+  tree: string;
+  encodedById: Map<string, string>;
+} {
+  const encodedById = new Map<string, string>();
+  const shortByEncoded = new Map<string, string>();
+  const shortened = tree.replace(/\[([^\]\s]+)]/g, (match, encoded: string) => {
+    if (!/^\d+-\d+$/.test(encoded)) return match;
+    let short = shortByEncoded.get(encoded);
+    if (short === undefined) {
+      short = String(shortByEncoded.size + 1);
+      shortByEncoded.set(encoded, short);
+      encodedById.set(short, encoded);
+    }
+    return `[${short}]`;
+  });
+  return { tree: shortened, encodedById };
 }
 
 function formatStateFlags(node: A11yNode): string {
@@ -45,7 +132,7 @@ export function injectSubtrees(rootOutline: string, idToTree: Map<string, string
     visited.add(encId);
 
     const fullyInjectedChild = injectSubtrees(childOutline, idToTree);
-    out.push(indentBlock(fullyInjectedChild.trimEnd(), indent + "  "));
+    out.push(indentBlock(fullyInjectedChild.trimEnd(), indent + INDENT_UNIT));
   }
 
   return out.join("\n");
@@ -90,7 +177,7 @@ export function diffCombinedTrees(prevTree: string, nextTree: string): string {
   return out.join("\n");
 }
 
-export function cleanText(input: string): string {
+export function cleanText(input: string, maxChars = Number.POSITIVE_INFINITY): string {
   const PUA_START = 0xe000;
   const PUA_END = 0xf8ff;
   const NBSP = new Set<number>([0x00a0, 0x202f, 0x2007, 0xfeff]);
@@ -98,6 +185,8 @@ export function cleanText(input: string): string {
   let out = "";
   let prevSpace = false;
   for (let i = 0; i < input.length; i++) {
+    // ponytail: stop scanning once past the cap; the tail is dropped anyway.
+    if (out.length > maxChars) break;
     const code = input.charCodeAt(i);
     if (code >= PUA_START && code <= PUA_END) continue;
     if (NBSP.has(code)) {
@@ -110,7 +199,11 @@ export function cleanText(input: string): string {
     out += input[i];
     prevSpace = input[i] === " ";
   }
-  return out.trim();
+  const trimmed = out.trim();
+  if (trimmed.length <= maxChars) return trimmed;
+  const cut = trimmed.slice(0, maxChars - 1);
+  // Do not split a surrogate pair.
+  return `${/[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut}…`;
 }
 
 export function normaliseSpaces(s: string): string {

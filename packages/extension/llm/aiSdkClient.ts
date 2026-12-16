@@ -198,6 +198,7 @@ export async function generateWithAiSdk(
     messages: AiSdkMessagesSchema.parse(params.messages),
     temperature: params.temperature,
     stopSequences: params.stopSequences,
+    maxOutputTokens: params.maxOutputTokens,
     tools,
     toolChoice: tools ? (configuredToolChoice?.mode ?? "auto") : undefined,
     ...(params.responseFormat?.type === "json_schema"

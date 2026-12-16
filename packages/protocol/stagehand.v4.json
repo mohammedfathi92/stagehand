@@ -2931,6 +2931,11 @@
             "type": "string"
           }
         },
+        "max_output_tokens": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
         "response_format": {
           "$ref": "#/$defs/LLMJsonSchemaResponseFormat"
         }
@@ -3242,6 +3247,11 @@
           "items": {
             "type": "string"
           }
+        },
+        "max_output_tokens": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
         },
         "tools": {
           "type": "array",

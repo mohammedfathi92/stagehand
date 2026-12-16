@@ -54,8 +54,8 @@ describe("public locator chaining", () => {
           }
           const line = text
             .split("\n")
-            .find((value) => value.includes("Save target") && /\[\d+-\d+\]/.test(value));
-          const elementId = line?.match(/\[(\d+-\d+)\]/)?.[1];
+            .find((value) => value.includes("Save target") && /\[\d+(?:-\d+)?\]/.test(value));
+          const elementId = line?.match(/\[(\d+(?:-\d+)?)\]/)?.[1];
           if (name === "Act" || name === "Observation") expect(elementId).toBeTruthy();
           const action = {
             elementId: elementId ?? "",

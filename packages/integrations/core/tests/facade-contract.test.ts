@@ -144,15 +144,10 @@ describe("Stagehand facade contract", () => {
     expect(FACADE_TOOLS[0].description).toContain("Browse and automate websites");
     expect(FACADE_TOOLS[0].description).toContain('await page.goto("https://example.com")');
     expect(FACADE_TOOLS[0].description).toContain("no separate navigate or start tool");
-    expect(FACADE_TOOLS[0].description).toContain('"op" (never "kind")');
-    expect(FACADE_TOOLS[0].description).toContain('"id" (never "ref")');
-    expect(FACADE_TOOLS[0].description).toContain('{"actions":[{"op":"click","id":"1-42"}]}');
-    expect(FACADE_TOOLS[0].description).toContain(
-      '{"actions":[{"op":"fill","id":"2-14","value":"Miami"}]}',
-    );
-    expect(FACADE_TOOLS[0].description).toContain(
-      '{"actions":[{"op":"select","id":"3-9","values":"Lowest price"}]}',
-    );
+    // Action shape guidance lives on the per-action properties, not repeated here.
+    // Trimmed from ~1005 chars: this text is re-sent on every agent turn.
+    expect(FACADE_TOOLS[0].description).toContain('"op" and "id"');
+    expect(FACADE_TOOLS[0].description.length).toBeLessThan(800);
     expect(FACADE_TOOLS[2].description).toContain('{"type":"jpeg","quality":40,"fullPage":false}');
   });
 

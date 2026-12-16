@@ -50,14 +50,17 @@ describe("observe inference", () => {
           role: "user",
           content: {
             type: "text",
-            text: expect.stringContaining("[0-12] textbox: Email"),
+            text: expect.stringContaining("[1] textbox: Email"),
           },
         },
       ],
     });
-    expect(request?.systemPrompt).toContain("%accountEmail% (The account email)");
+    // Variables ride the user message so the system prefix stays cacheable.
+    expect(request?.systemPrompt).not.toContain("%accountEmail%");
     expect(request?.systemPrompt).toContain("Prefer visible form controls");
-    expect(request?.systemPrompt).not.toContain("user@example.com");
+    const userText = request?.messages[0]?.content as { text: string };
+    expect(userText.text).toContain("%accountEmail% (The account email)");
+    expect(userText.text).not.toContain("user@example.com");
   });
 
   it("rejects malformed structured observation output", async () => {
@@ -151,6 +154,7 @@ describe("observe service", () => {
       {
         focusLocator: { selector: "xpath=//main", nth: 1 },
         ignoreLocators: [{ selector: "nav", nth: 2 }],
+        maxNameChars: expect.any(Number),
       },
       expect.any(Progress),
     );
@@ -293,6 +297,7 @@ describe("observe service", () => {
       {
         focusLocator: { selector: "main", nth: 1 },
         ignoreLocators: [{ selector: "nav", nth: 2 }],
+        maxNameChars: expect.any(Number),
       },
       expect.any(Progress),
     );

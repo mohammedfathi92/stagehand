@@ -92,8 +92,8 @@ async function observeCheckout(path: string) {
       const targetLine = capturedPrompt
         .split("\n")
         .find((line) => line.includes(`button: ${targetName}`));
-      const elementId = targetLine?.match(/\[(\d+-\d+)\]/)?.[1];
-      expect(elementId, "dynamic accessible button name was lost").toMatch(/^0-\d+$/);
+      const elementId = targetLine?.match(/\[(\d+(?:-\d+)?)\]/)?.[1];
+      expect(elementId, "dynamic accessible button name was lost").toMatch(/^\d+(?:-\d+)?$/);
       return {
         role: "assistant",
         content: { type: "text", text: "deterministic observation" },

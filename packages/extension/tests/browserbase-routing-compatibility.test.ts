@@ -193,13 +193,13 @@ describe("combined Browserbase routing", () => {
         data: { answer: 42 },
         metadata: {
           cache: { status: "MISS", missReason: "not_found" },
-          usage: { inputTokens: 20, outputTokens: 10 },
+          usage: { inputTokens: 10, outputTokens: 5 },
         },
       },
     });
+    // One extract call now: a retried Gateway request plus the cache round trips.
     expect(paths()).toEqual([
       "/v1/cache/get",
-      "/v1/llm/responses",
       "/v1/llm/responses",
       "/v1/llm/responses",
       "/v1/cache/set",
@@ -208,9 +208,9 @@ describe("combined Browserbase routing", () => {
       expect(request.body).not.toHaveProperty("model");
     expect(requests.at(-1)?.body).toMatchObject({
       value: { answer: 42 },
-      llmUsage: { inputTokens: 20, outputTokens: 10 },
+      llmUsage: { inputTokens: 10, outputTokens: 5 },
     });
-    expect(reverseMethods()).toEqual(Array(5).fill("browserbase.request"));
+    expect(reverseMethods()).toEqual(Array(4).fill("browserbase.request"));
   });
 
   it.each([false, true])(
@@ -222,12 +222,7 @@ describe("combined Browserbase routing", () => {
         data: { answer: 42 },
         metadata: { cache: { status: "MISS", missReason: "read_failed" } },
       });
-      expect(paths()).toEqual([
-        "/v1/cache/get",
-        "/v1/llm/responses",
-        "/v1/llm/responses",
-        "/v1/cache/set",
-      ]);
+      expect(paths()).toEqual(["/v1/cache/get", "/v1/llm/responses", "/v1/cache/set"]);
     },
   );
 
@@ -236,12 +231,7 @@ describe("combined Browserbase routing", () => {
     initialize();
     expect(await extract()).toMatchObject({ value: { data: { answer: 42 } } });
     expect(paths()).toEqual(["/v1/cache/get", "/v1/cache/set"]);
-    expect(reverseMethods()).toEqual([
-      "browserbase.request",
-      "llm.generate",
-      "llm.generate",
-      "browserbase.request",
-    ]);
+    expect(reverseMethods()).toEqual(["browserbase.request", "llm.generate", "browserbase.request"]);
   });
 
   it.each([
@@ -270,7 +260,7 @@ describe("combined Browserbase routing", () => {
     init = { ...init, model };
     initialize();
     await extract(true, { modelName: "anthropic/claude-sonnet-4-6" });
-    expect(reverseMethods()).toEqual(Array(4).fill("browserbase.request"));
+    expect(reverseMethods()).toEqual(Array(3).fill("browserbase.request"));
     for (const request of requests) {
       if (request.path.endsWith("/responses"))
         expect(request.body.model).toBe("anthropic/claude-sonnet-4-6");

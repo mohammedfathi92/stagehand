@@ -11,25 +11,53 @@ import {
   buildActSystemPrompt,
   buildExtractSystemPrompt,
   buildExtractUserPrompt,
-  buildMetadataPrompt,
-  buildMetadataSystemPrompt,
   buildObserveSystemPrompt,
   buildObserveUserMessage,
 } from "./prompt.js";
+import { shortenTreeIds } from "./understudy/a11y/snapshot/treeFormatUtils.js";
 import { SupportedUnderstudyAction } from "./types/private/handlers.js";
 
 type GenerateLlm = (params: LLMGenerateParams) => Promise<LLMGenerateResult>;
 
-const ExtractMetadataSchema = z.object({
-  progress: z
-    .string()
-    .describe("progress of what has been extracted so far, as concise as possible"),
-  completed: z
-    .boolean()
-    .describe(
-      "true if the goal is now accomplished. Use this conservatively, only when sure that the goal has been completed.",
-    ),
-});
+/**
+ * Runaway guards, not budgets: generous enough that a reasoning model can still think
+ * its way to the answer, tight enough that a model that never stops gets cut off.
+ */
+const ACT_MAX_OUTPUT_TOKENS = 4000;
+const OBSERVE_MAX_OUTPUT_TOKENS = 8000;
+
+/**
+ * The prompt shows short element IDs (1, 2, 3) because the model only has to copy them
+ * back; everything outside the prompt keeps the encoded `frameOrdinal-backendNodeId`.
+ * An encoded ID the model echoed anyway still resolves.
+ */
+function restoreElementId(
+  elementId: string,
+  encodedById: Map<string, string>,
+): string | undefined {
+  return encodedById.get(elementId) ?? (/^\d+-\d+$/.test(elementId) ? elementId : undefined);
+}
+
+/** Naming an element the tree never offered is malformed output, not "no match". */
+function requireElementId(elementId: string, encodedById: Map<string, string>): string {
+  const encoded = restoreElementId(elementId, encodedById);
+  if (encoded === undefined) {
+    throw new TypeError(`Unknown element ID "${elementId}" in model output`);
+  }
+  return encoded;
+}
+
+function restoreEncodedIds(
+  arguments_: string[],
+  method: string | undefined,
+  encodedById: Map<string, string>,
+): string[] {
+  // Only a drag-and-drop target is an element ID; other arguments are free text.
+  if (method !== SupportedUnderstudyAction.DRAG_AND_DROP) return arguments_;
+  if (arguments_.length === 0) return arguments_;
+  const target = restoreElementId(arguments_[0]!, encodedById);
+  return target === undefined ? arguments_ : [target, ...arguments_.slice(1)];
+}
 
 const ObservationSchema = z
   .object({
@@ -38,9 +66,9 @@ const ObservationSchema = z
         .object({
           elementId: z
             .string()
-            .regex(/^\d+-\d+$/)
+            .regex(/^\d+(?:-\d+)?$/)
             .describe(
-              "The complete frame ordinal and backend node ID copied from the accessibility tree, without square brackets.",
+              "The element ID copied from the accessibility tree, without square brackets.",
             ),
           description: z
             .string()
@@ -63,10 +91,8 @@ const ActInferenceSchema = z
       .object({
         elementId: z
           .string()
-          .regex(/^\d+-\d+$/)
-          .describe(
-            "The complete frame ordinal and backend node ID copied from the accessibility tree, without square brackets.",
-          ),
+          .regex(/^\d+(?:-\d+)?$/)
+          .describe("The element ID copied from the accessibility tree, without square brackets."),
         description: z.string().describe("A description of the element and its purpose."),
         method: z
           .enum(SupportedUnderstudyAction)
@@ -97,6 +123,7 @@ async function generateStructured<Schema extends z.ZodType>(
   schema: Schema,
   systemPrompt: string,
   userPrompt: string | LLMMessage,
+  maxOutputTokens?: number,
 ): Promise<{ data: z.output<Schema>; usage?: LLMUsage; durationMs: number }> {
   const startedAt = Date.now();
   const response = await generate({
@@ -106,6 +133,9 @@ async function generateStructured<Schema extends z.ZodType>(
         ? { role: "user", content: { type: "text", text: userPrompt } }
         : userPrompt,
     ],
+    // ponytail: bounding the structured replies keeps a model that starts rambling
+    // from billing for it; the limits are generous for the shapes they cover.
+    ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     responseFormat: {
       type: "json_schema",
       name,
@@ -133,7 +163,7 @@ export async function extract<T extends z.ZodObject>(params: {
   screenshot?: LLMImageContent;
 }): Promise<
   z.infer<T> & {
-    metadata: z.infer<typeof ExtractMetadataSchema>;
+    metadata: { progress: string; completed: boolean };
     prompt_tokens: number;
     completion_tokens: number;
     reasoning_tokens: number;
@@ -147,27 +177,21 @@ export async function extract<T extends z.ZodObject>(params: {
     generate,
     "Extraction",
     schema,
-    promptText(buildExtractSystemPrompt(false, userProvidedInstructions, Boolean(screenshot))),
-    buildExtractUserPrompt(instruction, domElements, false, screenshot),
-  );
-  const metadata = await generateStructured(
-    generate,
-    "Metadata",
-    ExtractMetadataSchema,
-    promptText(buildMetadataSystemPrompt()),
-    promptText(buildMetadataPrompt(instruction, extraction.data)),
+    promptText(buildExtractSystemPrompt(userProvidedInstructions, Boolean(screenshot))),
+    buildExtractUserPrompt(instruction, domElements, screenshot),
   );
 
+  // ponytail: one extraction call is the whole task, so a separate completion-check
+  // call only echoed the result back. If chunked extraction ever returns, reinstate
+  // a metadata call that reads real chunk counters.
   return {
     ...extraction.data,
-    metadata: metadata.data,
-    prompt_tokens: (extraction.usage?.inputTokens ?? 0) + (metadata.usage?.inputTokens ?? 0),
-    completion_tokens: (extraction.usage?.outputTokens ?? 0) + (metadata.usage?.outputTokens ?? 0),
-    reasoning_tokens:
-      (extraction.usage?.reasoningTokens ?? 0) + (metadata.usage?.reasoningTokens ?? 0),
-    cached_input_tokens:
-      (extraction.usage?.cachedInputTokens ?? 0) + (metadata.usage?.cachedInputTokens ?? 0),
-    inference_time_ms: extraction.durationMs + metadata.durationMs,
+    metadata: { progress: "", completed: true },
+    prompt_tokens: extraction.usage?.inputTokens ?? 0,
+    completion_tokens: extraction.usage?.outputTokens ?? 0,
+    reasoning_tokens: extraction.usage?.reasoningTokens ?? 0,
+    cached_input_tokens: extraction.usage?.cachedInputTokens ?? 0,
+    inference_time_ms: extraction.durationMs,
   };
 }
 
@@ -194,16 +218,22 @@ export async function observe(params: {
     supportedActions,
     variables,
   } = params;
+  const { tree, encodedById } = shortenTreeIds(domElements);
   const observation = await generateStructured(
     generate,
     "Observation",
     ObservationSchema,
-    promptText(buildObserveSystemPrompt(userProvidedInstructions, supportedActions, variables)),
-    promptText(buildObserveUserMessage(instruction, domElements)),
+    promptText(buildObserveSystemPrompt(userProvidedInstructions, supportedActions)),
+    promptText(buildObserveUserMessage(instruction, tree, variables)),
+    OBSERVE_MAX_OUTPUT_TOKENS,
   );
 
   return {
-    elements: observation.data.elements,
+    elements: observation.data.elements.map((element) => ({
+      ...element,
+      elementId: requireElementId(element.elementId, encodedById),
+      arguments: restoreEncodedIds(element.arguments, element.method, encodedById),
+    })),
     prompt_tokens: observation.usage?.inputTokens ?? 0,
     completion_tokens: observation.usage?.outputTokens ?? 0,
     reasoning_tokens: observation.usage?.reasoningTokens ?? 0,
@@ -227,16 +257,26 @@ export async function act(params: {
   inference_time_ms: number;
 }> {
   const { instruction, domElements, generate, userProvidedInstructions } = params;
+  const { tree, encodedById } = shortenTreeIds(domElements);
   const result = await generateStructured(
     generate,
     "Act",
     ActInferenceSchema,
     promptText(buildActSystemPrompt(userProvidedInstructions)),
-    promptText(buildObserveUserMessage(instruction, domElements)),
+    promptText(buildObserveUserMessage(instruction, tree)),
+    ACT_MAX_OUTPUT_TOKENS,
   );
 
+  const action = result.data.action;
+
   return {
-    element: result.data.action,
+    element: action
+      ? {
+          ...action,
+          elementId: requireElementId(action.elementId, encodedById),
+          arguments: restoreEncodedIds(action.arguments, action.method, encodedById),
+        }
+      : null,
     twoStep: result.data.twoStep,
     prompt_tokens: result.usage?.inputTokens ?? 0,
     completion_tokens: result.usage?.outputTokens ?? 0,

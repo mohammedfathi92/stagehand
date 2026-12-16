@@ -242,6 +242,8 @@ export async function tryScopedSnapshot(
         tagNameMap,
         scrollableMap,
         encode: (backendNodeId) => `${page.getOrdinal(targetFrameId)}-${backendNodeId}`,
+        maxNameChars: options?.maxNameChars,
+        interactiveOnly: options?.interactiveOnly,
       },
       progress,
     );
@@ -430,6 +432,8 @@ export async function collectPerFrameMaps(
         tagNameMap,
         scrollableMap,
         encode: (backendNodeId) => `${page.getOrdinal(frameId)}-${backendNodeId}`,
+        maxNameChars: options?.maxNameChars,
+        interactiveOnly: options?.interactiveOnly,
       },
       progress,
     );

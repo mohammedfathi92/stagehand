@@ -343,6 +343,7 @@ const LLMGenerateBaseParamsSchema = z
     systemPrompt: z.string().optional(),
     temperature: z.number().optional(),
     stopSequences: z.array(z.string()).optional(),
+    maxOutputTokens: z.number().int().positive().optional(),
   })
   .meta({ id: "LLMGenerateBaseParams" });
 

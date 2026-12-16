@@ -66,13 +66,6 @@ describe.sequential("recorded extraction regression", () => {
           const format = params.responseFormat;
           expect(format?.type).toBe("json_schema");
           if (format?.type !== "json_schema") throw new Error("Expected extraction schema");
-          if (format.name === "Metadata")
-            return {
-              role: "assistant",
-              content: { type: "text", text: "complete" },
-              outputFormat: "json_schema",
-              structuredContent: { progress: "Extracted both fields", completed: true },
-            };
           modelCalls++;
           expect(
             format.schema,
@@ -93,7 +86,7 @@ describe.sequential("recorded extraction regression", () => {
           const employees = prompt.match(/\b42\b/);
           expect(company).not.toBeNull();
           expect(employees).not.toBeNull();
-          observations.push(prompt.replace(/\[\d+-\d+\]/g, "[id]"));
+          observations.push(prompt.replace(/\[\d+(?:-\d+)?\]/g, "[id]"));
           return {
             role: "assistant",
             content: { type: "text", text: "deterministic extraction" },

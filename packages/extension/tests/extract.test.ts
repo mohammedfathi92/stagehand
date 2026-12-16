@@ -10,38 +10,20 @@ import * as cacheService from "../services/cacheService.js";
 import * as extractService from "../services/extractService.js";
 
 describe("extract inference", () => {
-  it("runs extraction and completion metadata through structured LLM calls", async () => {
-    const generate = vi.fn(async (params: LLMGenerateParams): Promise<LLMGenerateResult> => {
-      const name = params.responseFormat?.type === "json_schema" && params.responseFormat.name;
-
-      if (name === "Extraction") {
-        return {
-          role: "assistant" as const,
-          content: { type: "text" as const, text: "structured extraction" },
-          outputFormat: "json_schema" as const,
-          structuredContent: { heading: "Example Domain" },
-          usage: {
-            inputTokens: 10,
-            outputTokens: 4,
-            totalTokens: 14,
-            reasoningTokens: 1,
-            cachedInputTokens: 2,
-          },
-        };
-      }
-
-      return {
-        role: "assistant",
-        content: { type: "text", text: "complete" },
-        outputFormat: "json_schema",
-        structuredContent: { progress: "The heading was extracted", completed: true },
-        usage: {
-          inputTokens: 3,
-          outputTokens: 2,
-          totalTokens: 5,
-        },
-      };
-    });
+  it("runs one structured extraction call and derives completion locally", async () => {
+    const generate = vi.fn(async (_params: LLMGenerateParams): Promise<LLMGenerateResult> => ({
+      role: "assistant" as const,
+      content: { type: "text" as const, text: "structured extraction" },
+      outputFormat: "json_schema" as const,
+      structuredContent: { heading: "Example Domain" },
+      usage: {
+        inputTokens: 10,
+        outputTokens: 4,
+        totalTokens: 14,
+        reasoningTokens: 1,
+        cachedInputTokens: 2,
+      },
+    }));
 
     const result = await extract({
       instruction: "Extract the page heading",
@@ -53,15 +35,16 @@ describe("extract inference", () => {
     expect(result).toMatchObject({
       heading: "Example Domain",
       metadata: {
-        progress: "The heading was extracted",
+        progress: "",
         completed: true,
       },
-      prompt_tokens: 13,
-      completion_tokens: 6,
+      prompt_tokens: 10,
+      completion_tokens: 4,
       reasoning_tokens: 1,
       cached_input_tokens: 2,
     });
-    expect(generate).toHaveBeenCalledTimes(2);
+    // One call: the old completion-check request echoed the extraction back.
+    expect(generate).toHaveBeenCalledTimes(1);
     expect(generate.mock.calls[0]?.[0]).toMatchObject({
       responseFormat: { type: "json_schema", name: "Extraction" },
       messages: [
@@ -74,12 +57,9 @@ describe("extract inference", () => {
         },
       ],
     });
-    expect(generate.mock.calls[1]?.[0]).toMatchObject({
-      responseFormat: { type: "json_schema", name: "Metadata" },
-    });
   });
 
-  it("validates both structured LLM responses before returning data", async () => {
+  it("validates the structured LLM response before returning data", async () => {
     const generate = vi.fn(async (): Promise<LLMGenerateResult> => ({
       role: "assistant",
       content: { type: "text", text: "invalid" },
@@ -97,18 +77,14 @@ describe("extract inference", () => {
     ).rejects.toThrow();
   });
 
-  it("sends a viewport PNG alongside the accessibility tree", async () => {
+  it("sends a viewport screenshot alongside the accessibility tree", async () => {
     const screenshot = {
       type: "image" as const,
       data: "iVBORw0KGgo=",
-      mimeType: "image/png",
+      mimeType: "image/jpeg",
     };
-    const generate = vi.fn(async (params: LLMGenerateParams): Promise<LLMGenerateResult> =>
-      structuredResult(
-        params.responseFormat?.type === "json_schema" && params.responseFormat.name === "Extraction"
-          ? { heading: "Screenshot heading" }
-          : { progress: "The heading was extracted", completed: true },
-      ),
+    const generate = vi.fn(async (_params: LLMGenerateParams): Promise<LLMGenerateResult> =>
+      structuredResult({ heading: "Screenshot heading" }),
     );
 
     await extract({
@@ -135,11 +111,7 @@ describe("extract inference", () => {
         ],
       },
     ]);
-    expect(generate.mock.calls[1]?.[0].messages).toEqual([
-      expect.objectContaining({
-        content: expect.objectContaining({ type: "text" }),
-      }),
-    ]);
+    expect(generate).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -218,7 +190,7 @@ describe("extract service", () => {
 
       expect(withCache).not.toHaveBeenCalled();
       expect(screenshot).toHaveBeenCalledWith(
-        { fullPage: false, type: "png" },
+        { fullPage: false, type: "jpeg", quality: 60 },
         expect.any(Progress),
       );
       expect(clientLLMGenerate.mock.calls[0]?.[0].messages).toEqual([
@@ -229,7 +201,7 @@ describe("extract service", () => {
             {
               type: "image",
               data: "iVBORw0KGgo=",
-              mimeType: "image/png",
+              mimeType: "image/jpeg",
             },
           ],
         },
@@ -240,37 +212,19 @@ describe("extract service", () => {
   });
 
   it("returns the standard data and metadata result shape", async () => {
-    const generate = vi.fn(async (params: LLMGenerateParams): Promise<LLMGenerateResult> => {
-      const name = params.responseFormat?.type === "json_schema" && params.responseFormat.name;
-      if (name === "Extraction") {
-        return {
-          role: "assistant",
-          content: { type: "text", text: "structured extraction" },
-          outputFormat: "json_schema",
-          structuredContent: { count: 1 },
-          usage: {
-            inputTokens: 1,
-            outputTokens: 1,
-            totalTokens: 2,
-            reasoningTokens: 2,
-            cachedInputTokens: 3,
-          },
-        };
-      }
-      return {
-        role: "assistant",
-        content: { type: "text", text: "metadata" },
-        outputFormat: "json_schema",
-        structuredContent: { progress: "Extracted the count", completed: true },
-        usage: {
-          inputTokens: 1,
-          outputTokens: 1,
-          totalTokens: 2,
-          reasoningTokens: 5,
-          cachedInputTokens: 7,
-        },
-      };
-    });
+    const generate = vi.fn(async (_params: LLMGenerateParams): Promise<LLMGenerateResult> => ({
+      role: "assistant",
+      content: { type: "text", text: "structured extraction" },
+      outputFormat: "json_schema",
+      structuredContent: { count: 1 },
+      usage: {
+        inputTokens: 1,
+        outputTokens: 1,
+        totalTokens: 2,
+        reasoningTokens: 2,
+        cachedInputTokens: 3,
+      },
+    }));
 
     const result = await extractService.extract({
       params: {
@@ -296,10 +250,10 @@ describe("extract service", () => {
       metadata: {
         cache: { status: "DISABLED" },
         usage: {
-          inputTokens: 2,
-          outputTokens: 2,
-          reasoningTokens: 7,
-          cachedInputTokens: 10,
+          inputTokens: 1,
+          outputTokens: 1,
+          reasoningTokens: 2,
+          cachedInputTokens: 3,
           inferenceTimeMs: expect.any(Number),
         },
       },
@@ -368,6 +322,7 @@ describe("extract service", () => {
       expectedSnapshotOptions: {
         focusLocator: { selector: "main", nth: 1 },
         ignoreLocators: undefined,
+        maxNameChars: expect.any(Number),
       },
     },
     {
@@ -376,6 +331,7 @@ describe("extract service", () => {
       expectedSnapshotOptions: {
         focusLocator: undefined,
         ignoreLocators: [{ selector: "nav", nth: 2 }],
+        maxNameChars: expect.any(Number),
       },
     },
   ])(
@@ -433,7 +389,7 @@ describe("extract service", () => {
         expectedSnapshotOptions,
         expect.any(Progress),
       );
-      expect(clientLLMGenerate).toHaveBeenCalledTimes(2);
+      expect(clientLLMGenerate).toHaveBeenCalledTimes(1);
       expect(get).not.toHaveBeenCalled();
       expect(set).not.toHaveBeenCalled();
       expect(frame.getAccessibilityTree).not.toHaveBeenCalled();

@@ -1212,6 +1212,9 @@ class LLMMessageGenerateParams(WireModel):
     system_prompt: Optional[StrictStr] = None
     temperature: Optional[StrictFloat] = None
     stop_sequences: Optional[list[StrictStr]] = None
+    max_output_tokens: Annotated[Optional[StrictInt], Field(gt=0, le=9007199254740991)] = (
+        None
+    )
     tools: Optional[list[LLMClientTool]] = None
     tool_choice: Optional[LLMToolChoice] = None
     response_format: Optional[LLMTextResponseFormat] = None
@@ -1243,6 +1246,9 @@ class LLMStructuredGenerateParams(WireModel):
     system_prompt: Optional[StrictStr] = None
     temperature: Optional[StrictFloat] = None
     stop_sequences: Optional[list[StrictStr]] = None
+    max_output_tokens: Annotated[Optional[StrictInt], Field(gt=0, le=9007199254740991)] = (
+        None
+    )
     response_format: LLMJsonSchemaResponseFormat
 
 

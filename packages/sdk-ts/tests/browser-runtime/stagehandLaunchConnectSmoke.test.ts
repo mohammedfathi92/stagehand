@@ -49,19 +49,6 @@ describe("Stagehand TS SDK launch/connect smoke", () => {
             throw new Error("The smoke LLM only supports structured generation");
           }
 
-          if (params.responseFormat.name === "Metadata") {
-            return {
-              role: "assistant",
-              content: { type: "text", text: "complete" },
-              outputFormat: "json_schema",
-              structuredContent: {
-                progress: "The requested heading was extracted",
-                completed: true,
-              },
-              usage: SMOKE_LLM_USAGE,
-            };
-          }
-
           if (params.responseFormat.name === "Observation") {
             const promptText = params.messages
               .flatMap((message) =>
@@ -73,7 +60,7 @@ describe("Stagehand TS SDK launch/connect smoke", () => {
             const submitLine = promptText
               .split("\n")
               .find((line) => line.includes("Submit") && line.includes("["));
-            const elementId = submitLine?.match(/\[(\d+-\d+)\]/)?.[1];
+            const elementId = submitLine?.match(/\[(\d+(?:-\d+)?)\]/)?.[1];
             if (!elementId) {
               throw new Error("The smoke observation prompt did not contain the Submit button ID");
             }
@@ -107,7 +94,7 @@ describe("Stagehand TS SDK launch/connect smoke", () => {
             const submitLine = promptText
               .split("\n")
               .find((line) => line.includes("Submit") && line.includes("["));
-            const elementId = submitLine?.match(/\[(\d+-\d+)\]/)?.[1];
+            const elementId = submitLine?.match(/\[(\d+(?:-\d+)?)\]/)?.[1];
             if (!elementId) {
               throw new Error("The smoke action prompt did not contain the Submit button ID");
             }
@@ -389,10 +376,10 @@ describe("Stagehand TS SDK launch/connect smoke", () => {
       metadata: {
         cache: { status: "DISABLED" },
         usage: {
-          inputTokens: 22,
-          outputTokens: 8,
-          reasoningTokens: 4,
-          cachedInputTokens: 6,
+          inputTokens: 11,
+          outputTokens: 4,
+          reasoningTokens: 2,
+          cachedInputTokens: 3,
           inferenceTimeMs: expect.any(Number),
         },
       },
@@ -400,17 +387,17 @@ describe("Stagehand TS SDK launch/connect smoke", () => {
     expectUsageCrossedRpc(
       result.metadata.usage,
       {
-        inputTokens: 22,
-        outputTokens: 8,
-        reasoningTokens: 4,
-        cachedInputTokens: 6,
+        inputTokens: 11,
+        outputTokens: 4,
+        reasoningTokens: 2,
+        cachedInputTokens: 3,
       },
       rawOperationUsages,
     );
     const extractionScreenshot = extractionScreenshots[0];
     expect(extractionScreenshot).toMatchObject({
       type: "image",
-      mimeType: "image/png",
+      mimeType: "image/jpeg",
     });
     if (!extractionScreenshot) throw new Error("Extraction screenshot was not received");
     expect([...Buffer.from(extractionScreenshot.data, "base64").subarray(0, 8)]).toStrictEqual([

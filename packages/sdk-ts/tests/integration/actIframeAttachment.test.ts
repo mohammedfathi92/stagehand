@@ -42,8 +42,8 @@ describe("iframe attachment after string act", () => {
             .join("\n");
           const elementId = prompt
             .split("\n")
-            .find((line) => line.includes(targetText) && /\[\d+-\d+\]/.test(line))
-            ?.match(/\[(\d+-\d+)\]/)?.[1];
+            .find((line) => line.includes(targetText) && /\[\d+(?:-\d+)?\]/.test(line))
+            ?.match(/\[(\d+(?:-\d+)?)\]/)?.[1];
           expect(elementId).toBeDefined();
           return {
             role: "assistant",

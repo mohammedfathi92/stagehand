@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CDPSessionLike } from "../../cdp.js";
 import { Progress } from "../../progress.js";
 import { executionContexts } from "../../executionContextRegistry.js";
-import { a11yForFrame } from "./a11yTree.js";
+import { a11yForFrame, filterInteractiveNodes } from "./a11yTree.js";
 import { resolveObjectIdForCss, resolveObjectIdForXPath } from "./focusSelectors.js";
 
 vi.mock("./focusSelectors.js", async (importOriginal) => ({
@@ -183,6 +183,47 @@ describe("a11yForFrame focused locators", () => {
       });
     },
   );
+});
+
+describe("filterInteractiveNodes", () => {
+  const leaf = (nodeId: string, role: string, name: string) => ({
+    nodeId,
+    role,
+    name,
+    encodedId: `0-${nodeId}`,
+  });
+
+  it("keeps only actionable nodes, their ancestors, and their text children", () => {
+    const tree = [
+      {
+        nodeId: "1",
+        role: "generic",
+        encodedId: "0-1",
+        children: [
+          { nodeId: "2", role: "StaticText", name: "Intro prose" },
+          {
+            nodeId: "3",
+            role: "button",
+            name: "Submit",
+            encodedId: "0-3",
+            children: [{ nodeId: "4", role: "StaticText", name: "Submit" }],
+          },
+        ],
+      },
+    ];
+
+    const filtered = filterInteractiveNodes(tree);
+    expect(filtered).toHaveLength(1);
+    const button = filtered[0]!.children!.find((child) => child.role === "button");
+    expect(button?.name).toBe("Submit");
+    // The prose sibling is gone; the button's own label is retained.
+    expect(filtered[0]!.children!.some((child) => child.name === "Intro prose")).toBe(false);
+    expect(button?.children?.map((child) => child.name)).toStrictEqual(["Submit"]);
+  });
+
+  it("treats input roles as actionable", () => {
+    expect(filterInteractiveNodes([leaf("1", "input, file", "Upload")])).toHaveLength(1);
+  });
 });
 
 function fakeSession(

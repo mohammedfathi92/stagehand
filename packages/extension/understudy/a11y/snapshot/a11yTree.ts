@@ -138,9 +138,10 @@ export async function a11yForFrame(
 
   const decorated = decorateRoles(filteredNodes, opts);
   const { tree } = await buildHierarchicalTree(decorated, opts);
+  const shaped = opts.interactiveOnly ? filterInteractiveNodes(tree) : tree;
 
   progress?.throwIfStopped();
-  const simplified = tree.map((n) => formatTreeLine(n)).join("\n");
+  const simplified = shaped.map((n) => formatTreeLine(n, 0, opts.maxNameChars)).join("\n");
   return { outline: simplified.trimEnd(), urlMap, scopeApplied };
 }
 
@@ -255,6 +256,60 @@ export async function buildHierarchicalTree(
 export function isStructural(role: string): boolean {
   const r = role?.toLowerCase();
   return r === "generic" || r === "none" || r === "inlinetextbox";
+}
+
+/** Roles the act/observe planners can target, plus the containers that name them. */
+const INTERACTIVE_ROLES = new Set([
+  "button",
+  "link",
+  "textbox",
+  "searchbox",
+  "combobox",
+  "select",
+  "listbox",
+  "option",
+  "checkbox",
+  "radio",
+  "switch",
+  "slider",
+  "spinbutton",
+  "menuitem",
+  "menuitemcheckbox",
+  "menuitemradio",
+  "tab",
+  "treeitem",
+  "disclosure triangle",
+  "dialog",
+  "alertdialog",
+]);
+
+/**
+ * Keeps actionable nodes, their ancestors, and an actionable node's direct text
+ * children (labels and options). Unrelated prose is dropped. Used by act, which
+ * returns exactly one element and does not need the rest of the page's text.
+ *
+ * Off by default: the dropdown two-step flow targets StaticText on purpose, so this
+ * needs an act-bench pass before it becomes the default.
+ */
+export function filterInteractiveNodes(nodes: A11yNode[]): A11yNode[] {
+  const kept: A11yNode[] = [];
+  for (const node of nodes) {
+    const actionable = isInteractiveRole(node.role);
+    const children = filterInteractiveNodes(node.children ?? []);
+    if (!actionable && children.length === 0) continue;
+    // StaticText is a leaf, so it never survives the recursion above; an actionable
+    // node keeps its own text children to preserve the button label or option text.
+    const textChildren = actionable
+      ? (node.children ?? []).filter((child) => child.role === "StaticText")
+      : [];
+    kept.push({ ...node, children: [...children, ...textChildren] });
+  }
+  return kept;
+}
+
+function isInteractiveRole(role: string): boolean {
+  const lower = role.toLowerCase();
+  return INTERACTIVE_ROLES.has(lower) || lower.startsWith("input");
 }
 
 export function extractUrlFromAXNode(ax: Protocol.Accessibility.AXNode): string | undefined {

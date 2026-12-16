@@ -20,10 +20,10 @@ type FacadeCall =
 const TABS = [{ tab_id: "p1", title: "Example", url: "https://example.com/", active: true }];
 const SNAPSHOT = [
   "[0-1] RootWebArea: Example",
-  "  [0-9] button: Upload",
-  "  [0-12] textbox: Search",
-  "    StaticText: hint",
-  "  [1-4] link: Background image",
+  " [0-9] button: Upload",
+  " [0-12] textbox: Search",
+  "  StaticText: hint",
+  " [1-4] link: Background image",
 ].join("\n");
 
 function fakeFacade(overrides: Partial<CuaFacadeTools> = {}) {
